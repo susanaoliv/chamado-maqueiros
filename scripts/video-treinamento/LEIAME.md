@@ -42,3 +42,15 @@ python3 falas_pc.py pt_BR-faber-medium.onnx falas_pc   # gera audio_falas_pc/*.w
 node gravar_pc.mjs ./dist ./out_pc ./falas_pc.json
 python3 montar_pc.py ./out_pc ../public/logo-cssl.png sistema_no_computador.mp4
 ```
+
+## Enfermagem e setores solicitantes no computador
+
+Abre pela área de trabalho (ícone "Maqueiros") e pelo Google Chrome. Copie as páginas simuladas para o `dist`
+antes de gravar, e passe `login1` para o endereço só aparecer na barra a partir do login:
+
+```bash
+cp paginas/desktop.html paginas/novaaba.html ./dist/
+python3 falas_enf_pc.py pt_BR-faber-medium.onnx falas_enf_pc
+node gravar_enf_pc.mjs ./dist ./out_enfpc ./falas_enf_pc.json
+python3 montar_pc.py ./out_enfpc ../public/logo-cssl.png enfermagem_no_computador.mp4 login1
+```

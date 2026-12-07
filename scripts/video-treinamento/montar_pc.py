@@ -47,7 +47,9 @@ Style: Legenda,Inter,42,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """)
-    f.write(f"Dialogue: 0,{ts(inicio)},{ts(fim)},Url,,0,0,0,,{{\\pos(318,106)}}chamado-maqueiros.vercel.app\n")
+    URL_DESDE = sys.argv[4] if len(sys.argv) > 4 else None   # id da fala a partir da qual aparece o endereço
+    url_ini = next((l['ini'] / 1000 for l in linhas if l['id'] == URL_DESDE), inicio) if URL_DESDE else inicio
+    f.write(f"Dialogue: 0,{ts(url_ini)},{ts(fim)},Url,,0,0,0,,{{\\pos(318,106)}}chamado-maqueiros.vercel.app\n")
     i = 0
     while i < len(linhas):
         j = i
