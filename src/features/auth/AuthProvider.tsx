@@ -6,6 +6,7 @@ import { definirOffsetServidor } from '@/lib/tempo';
 import { DOMINIO_LOGIN } from '@/lib/constantes';
 import { normalizar } from '@/lib/regras';
 import type { Perfil, PerfilAcesso } from '@/types/database';
+import { statusAcessoLocal, verificarAcessoLocal } from './acessoLocal';
 
 import type { Papel } from '@/lib/telas';
 export type { Papel };
@@ -21,9 +22,14 @@ type Ctx = {
   semPerfil: boolean;
   /** cadastro feito pela própria pessoa, ainda não aprovado pela gestão */
   pendente: boolean;
+  /** acesso só de dentro do hospital (Gestão NIR é sempre liberada) */
+  acesso: Acesso;
+  tentarAcessoDeNovo: () => Promise<void>;
   entrar: (usuario: string, senha: string, nome: string) => Promise<void>;
   sair: () => Promise<void>;
 };
+
+export type Acesso = { estado: 'verificando' | 'liberado' | 'bloqueado'; mensagem?: string; ip?: string | null };
 
 const AuthCtx = createContext<Ctx | null>(null);
 
@@ -43,6 +49,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [semPerfil, setSemPerfil] = useState(false);
   const [pendente, setPendente] = useState(false);
   const [atorNome, setAtorNome] = useState(obterAtorNome());
+  const [acesso, setAcesso] = useState<Acesso>({ estado: 'verificando' });
+
+  // Dados que dependem de permissão (setor, perfil personalizado): só depois do acesso liberado
+  const carregarExtras = useCallback(async (data: Perfil) => {
+    if (data.perfil_acesso_id) {
+      const { data: pa } = await supabase.from('perfis_acesso').select('*').eq('id', data.perfil_acesso_id).maybeSingle();
+      setPerfilAcesso(pa ?? null);
+    } else setPerfilAcesso(null);
+    if (data.setor_id) {
+      const { data: st } = await supabase.from('setores').select('nome').eq('id', data.setor_id).maybeSingle();
+      setSetorNome(st?.nome ?? null);
+    } else setSetorNome(null);
+  }, []);
+
+  const liberarAcesso = useCallback(
+    async (data: Perfil) => {
+      if (data.papel === 'gestao') {
+        setAcesso({ estado: 'liberado' });
+      } else {
+        setAcesso({ estado: 'verificando' });
+        const r = await verificarAcessoLocal();
+        setAcesso(r.liberado ? { estado: 'liberado' } : { estado: 'bloqueado', mensagem: r.mensagem, ip: r.ip });
+        if (!r.liberado) return;
+      }
+      await carregarExtras(data);
+    },
+    [carregarExtras],
+  );
 
   const carregarPerfil = useCallback(async (s: Session | null) => {
     if (!s) {
@@ -62,17 +96,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setSemPerfil(false);
     setPendente(false);
-    if (data.perfil_acesso_id) {
-      const { data: pa } = await supabase.from('perfis_acesso').select('*').eq('id', data.perfil_acesso_id).maybeSingle();
-      setPerfilAcesso(pa ?? null);
-    } else setPerfilAcesso(null);
     setPerfil(data as Ctx['perfil']);
-    if (data.setor_id) {
-      const { data: st } = await supabase.from('setores').select('nome').eq('id', data.setor_id).maybeSingle();
-      setSetorNome(st?.nome ?? null);
-    } else setSetorNome(null);
+    await liberarAcesso(data);
     sincronizarRelogio().catch(() => undefined);
-  }, []);
+  }, [liberarAcesso]);
+
+  const tentarAcessoDeNovo = useCallback(async () => {
+    if (perfil) await liberarAcesso(perfil);
+  }, [perfil, liberarAcesso]);
+
+  // A liberação pelo GPS vence (ex.: 12 h) e a pessoa pode sair da rede do hospital: confere de tempos em tempos
+  useEffect(() => {
+    if (!perfil || perfil.papel === 'gestao' || acesso.estado !== 'liberado') return;
+    const conferir = async () => {
+      try {
+        const st = await statusAcessoLocal();
+        if (st.restrito && !st.liberado) await liberarAcesso(perfil);
+      } catch {
+        /* sem conexão: confere na próxima */
+      }
+    };
+    const t = setInterval(conferir, 10 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [perfil, acesso.estado, liberarAcesso]);
 
   useEffect(() => {
     let ativo = true;
@@ -123,8 +169,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc]);
 
   const valor = useMemo<Ctx>(
-    () => ({ carregando, sessao, perfil, setorNome, perfilAcesso, atorNome, semPerfil, pendente, entrar, sair }),
-    [carregando, sessao, perfil, setorNome, perfilAcesso, atorNome, semPerfil, pendente, entrar, sair],
+    () => ({ carregando, sessao, perfil, setorNome, perfilAcesso, atorNome, semPerfil, pendente, acesso, tentarAcessoDeNovo, entrar, sair }),
+    [carregando, sessao, perfil, setorNome, perfilAcesso, atorNome, semPerfil, pendente, acesso, tentarAcessoDeNovo, entrar, sair],
   );
   return <AuthCtx.Provider value={valor}>{children}</AuthCtx.Provider>;
 }
