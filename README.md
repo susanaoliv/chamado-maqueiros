@@ -170,6 +170,13 @@ Central, Enfermagem do setor ou Maqueiro) e as **telas** que o perfil enxerga, e
   Em Acessos → Criar acesso, escolha o perfil e o nome do maqueiro na escala.
 - Perfil de nível Gestão só cria/edita usuários se tiver a tela Configurações marcada (checado na Edge Function).
 
+**Acesso só de dentro do hospital** (migration 13, Configurações → App dos maqueiros): ligado, Central,
+Enfermagem/setores e maqueiros só têm permissão se estiverem na **rede do hospital** (IP cadastrado com o botão
+"Adicionar a rede deste aparelho") ou se confirmarem pelo **GPS** que estão dentro do raio do hospital (a liberação
+vale por `acesso_validade_horas`, padrão 12 h). A **Gestão NIR** acessa de qualquer lugar. A trava fica em
+`papel_atual()`, `setor_atual()` e `meu_maqueiro()`, então vale para todas as telas, RPCs e o tempo real; fora do
+hospital o usuário vê só a tela "Acesso só dentro do hospital". Liberações pelo GPS ficam em `liberacoes_local`.
+
 **App do maqueiro e distribuição automática** (migration 9):
 - O maqueiro se cadastra como "Maqueiro", escolhe o próprio nome da escala e a gestão aprova. No celular,
   abre o site e usa "Adicionar à tela inicial" (vira app, abre em tela cheia).

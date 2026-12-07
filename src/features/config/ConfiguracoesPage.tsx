@@ -7,6 +7,7 @@ import { useConfig, useMaqueiros, useSetores } from '@/hooks/dados';
 import { mensagemErro } from '@/lib/erros';
 import { normalizar } from '@/lib/regras';
 import { usePerfil } from '@/features/auth/AuthProvider';
+import { statusAcessoLocal } from '@/features/auth/acessoLocal';
 import { BotaoMinhaSenha } from '@/components/MinhaSenha';
 import type { Json, Perfil, PerfilAcesso, Setor } from '@/types/database';
 import { OpcoesPerfil, PerfisAcesso, nomePerfilUsuario, resolverOpcaoPerfil, usePerfisAcesso, valorOpcaoPerfil } from './PerfisAcesso';
@@ -529,12 +530,18 @@ function ConfigApp() {
       const { data, error } = await supabase
         .from('configuracoes')
         .select('*')
-        .in('chave', ['despacho_automatico', 'oferta_timeout_s', 'hospital_lat', 'hospital_lng', 'hospital_raio_m', 'feriados']);
+        .in('chave', ['despacho_automatico', 'oferta_timeout_s', 'hospital_lat', 'hospital_lng', 'hospital_raio_m', 'feriados', 'acesso_restrito_hospital', 'redes_hospital', 'acesso_validade_horas']);
       if (error) throw error;
       return Object.fromEntries(data.map((r) => [r.chave, r.valor])) as Record<string, unknown>;
     },
   });
-  const [v, setV] = useState({ automatico: true, timeout: '90', lat: '', lng: '', raio: '300', feriados: '' });
+  const [v, setV] = useState({ automatico: true, timeout: '90', lat: '', lng: '', raio: '300', feriados: '', restrito: false, redes: '', validade: '12' });
+  const [ipAtual, setIpAtual] = useState<string | null>(null);
+  useEffect(() => {
+    statusAcessoLocal()
+      .then((st) => setIpAtual(st.ip))
+      .catch(() => undefined);
+  }, []);
   const [localizando, setLocalizando] = useState(false);
   useEffect(() => {
     const c = cfg.data;
@@ -546,6 +553,9 @@ function ConfigApp() {
       lng: c.hospital_lng == null ? '' : String(c.hospital_lng),
       raio: String(c.hospital_raio_m ?? 300),
       feriados: ((c.feriados as string[]) ?? []).map((d) => d.split('-').reverse().join('/')).join('\n'),
+      restrito: c.acesso_restrito_hospital === true,
+      redes: ((c.redes_hospital as string[]) ?? []).join('\n'),
+      validade: String(c.acesso_validade_horas ?? 12),
     });
   }, [cfg.data]);
 
@@ -582,7 +592,16 @@ function ConfigApp() {
         if (!m) throw new Error(`Feriado inválido: "${linha}". Use dd/mm/aaaa, um por linha.`);
         feriados.push(`${m[3]}-${m[2]}-${m[1]}`);
       }
+      const redes = [...new Set(v.redes.split(/[\n,;\s]+/).map((x) => x.trim()).filter(Boolean))];
+      for (const r of redes) if (!/^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]+$/i.test(r)) throw new Error(`Endereço de rede inválido: "${r}".`);
+      const validade = Number(v.validade);
+      if (!(validade >= 1 && validade <= 24)) throw new Error('A liberação pelo GPS deve valer entre 1 e 24 horas.');
+      if (v.restrito && !redes.length && (lat === null || lng === null))
+        throw new Error('Para ligar a trava, cadastre a rede do hospital ou o local do hospital.');
       const linhas: { chave: string; valor: Json }[] = [
+        { chave: 'acesso_restrito_hospital', valor: v.restrito },
+        { chave: 'redes_hospital', valor: redes },
+        { chave: 'acesso_validade_horas', valor: validade },
         { chave: 'despacho_automatico', valor: v.automatico },
         { chave: 'oferta_timeout_s', valor: timeout },
         { chave: 'hospital_raio_m', valor: raio },
@@ -654,6 +673,54 @@ function ConfigApp() {
           ) : (
             <p className="text-sm font-semibold text-orange-700">Local ainda não configurado: os maqueiros não conseguem iniciar a jornada.</p>
           )}
+        </div>
+      </Cartao>
+      <Cartao titulo="Acesso só de dentro do hospital" className="lg:col-span-2">
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-4">
+            <label className="flex items-start gap-3">
+              <input type="checkbox" className="mt-1 h-5 w-5" checked={v.restrito} onChange={(e) => setV({ ...v, restrito: e.target.checked })} />
+              <span>
+                <strong>Permitir o uso do sistema só dentro do hospital</strong>
+                <span className="block text-sm text-slate-500">
+                  Vale para Central, Enfermagem, setores e maqueiros. A Gestão NIR acessa de qualquer lugar. Libera quem estiver na rede do hospital
+                  ou, pelo GPS, dentro do raio do hospital.
+                </span>
+              </span>
+            </label>
+            <Campo rotulo="Liberação pelo GPS vale por (horas)" htmlFor="ac_validade" dica="Depois desse tempo, o sistema confere de novo. 12 h cobre um plantão.">
+              <Entrada id="ac_validade" type="number" min={1} max={24} value={v.validade} onChange={(e) => setV({ ...v, validade: e.target.value })} />
+            </Campo>
+            {v.restrito && !v.redes.trim() && (
+              <p className="rounded-lg bg-orange-100 p-3 text-sm text-orange-900 dark:bg-orange-900/40 dark:text-orange-100">
+                Sem a rede do hospital cadastrada, os computadores dependem da localização do navegador, que costuma ser imprecisa. Cadastre a rede
+                antes de ligar.
+              </p>
+            )}
+          </div>
+          <div className="space-y-3">
+            <Campo
+              rotulo="Redes do hospital (endereço de internet)"
+              htmlFor="ac_redes"
+              dica="Um por linha. Estando no hospital, use o botão abaixo em um computador de cada rede (ex.: rede administrativa e Wi-Fi)."
+            >
+              <AreaTexto id="ac_redes" rows={4} value={v.redes} onChange={(e) => setV({ ...v, redes: e.target.value })} placeholder="ex.: 200.123.45.67" />
+            </Campo>
+            <Botao
+              variante="secundario"
+              disabled={!ipAtual}
+              onClick={() => {
+                if (!ipAtual) return;
+                const lista = v.redes.split(/\n/).map((x) => x.trim()).filter(Boolean);
+                if (lista.includes(ipAtual)) return toast.info('Esta rede já está na lista.');
+                setV({ ...v, redes: [...lista, ipAtual].join('\n') });
+                toast.success('Rede adicionada. Clique em Salvar para gravar.');
+              }}
+            >
+              🏥 Adicionar a rede deste aparelho{ipAtual ? ` (${ipAtual})` : ''}
+            </Botao>
+            <p className="text-xs text-slate-500">Só adicione se este aparelho estiver conectado à internet do hospital neste momento.</p>
+          </div>
         </div>
       </Cartao>
       <div className="lg:col-span-2">

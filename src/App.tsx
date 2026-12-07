@@ -6,6 +6,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { telasPermitidas } from '@/lib/telas';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { CadastroPage } from '@/features/auth/CadastroPage';
+import { TelaAcessoHospital } from '@/features/auth/TelaAcessoHospital';
 import { CentralPage } from '@/features/central/CentralPage';
 import { PainelCentralPage } from '@/features/central/PainelCentralPage';
 import { MaqueirosPage } from '@/features/maqueiros/MaqueirosPage';
@@ -52,8 +53,10 @@ function SemTelas() {
 }
 
 export function App() {
-  const { carregando, perfil } = useAuth();
+  const { carregando, perfil, acesso } = useAuth();
   if (carregando) return <Carregando texto="Abrindo…" />;
+  // Fora do hospital (e sem ser da Gestão NIR): só a tela de liberação
+  if (perfil && acesso.estado !== 'liberado') return <TelaAcessoHospital />;
   return (
     <BrowserRouter>
       <Suspense fallback={<Carregando />}>
