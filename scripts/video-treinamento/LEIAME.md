@@ -32,3 +32,13 @@ python3 falas_maqueiro.py pt_BR-faber-medium.onnx falas_maqueiro   # gera audio_
 node gravar_maqueiro.mjs ./dist ./out_maq ./falas_maqueiro.json
 python3 montar.py ./out_maq ../public/logo-cssl.png treinamento_maqueiro.mp4
 ```
+
+## Sistema no computador (Central e Gestão NIR)
+
+Vídeo deitado (1920x1080), com barra de navegador e o endereço do sistema:
+
+```bash
+python3 falas_pc.py pt_BR-faber-medium.onnx falas_pc   # gera audio_falas_pc/*.wav e falas_pc.json
+node gravar_pc.mjs ./dist ./out_pc ./falas_pc.json
+python3 montar_pc.py ./out_pc ../public/logo-cssl.png sistema_no_computador.mp4
+```
